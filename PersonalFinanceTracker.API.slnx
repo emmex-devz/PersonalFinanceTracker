@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="PersonalFinanceTracker.API/PersonalFinanceTracker.API.csproj" />
+  <Project Path="PersonalFinanceTracker.Application/PersonalFinanceTracker.Application.csproj" />
+  <Project Path="PersonalFinanceTracker.Domain/PersonalFinanceTracker.Domain.csproj" />
+  <Project Path="PersonalFinanceTracker.Infrastructure/PersonalFinanceTracker.Infrastructure.csproj" />
+  <Project Path="PersonalFinanceTracker.Tests/PersonalFinanceTracker.Tests.csproj" />
+</Solution>
