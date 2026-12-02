@@ -35,14 +35,12 @@ builder.Services.AddSwaggerGen(options =>
         });
 });
 
-
 // Connect to SQL Server
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
     options.UseSqlServer(
         builder.Configuration.GetConnectionString("DefaultConnection")));
 
 // Configure JWT authentication
-
 var jwtKey = builder.Configuration["Jwt:Key"];
 var jwtIssuer = builder.Configuration["Jwt:Issuer"];
 var jwtAudience = builder.Configuration["Jwt:Audience"];
@@ -99,19 +97,13 @@ builder.Services.AddAuthentication(options =>
     };
 });
 
-
-
-
 builder.Services.AddAuthorization();
 
 var app = builder.Build();
 
-// Configure Swagger
-if (app.Environment.IsDevelopment())
-{
-    app.UseSwagger();
-    app.UseSwaggerUI();
-}
+// Enable Swagger in both Development and Production
+app.UseSwagger();
+app.UseSwaggerUI();
 
 app.UseHttpsRedirection();
 
