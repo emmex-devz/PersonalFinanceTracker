@@ -22,6 +22,7 @@ namespace PersonalFinanceTracker.API.Controllers
         }
 
         // CREATE TRANSACTION
+
         [HttpPost]
         public async Task<IActionResult> CreateTransaction(
             CreateTransactionRequestDto request)
@@ -60,19 +61,36 @@ namespace PersonalFinanceTracker.API.Controllers
                 Title = request.Title.Trim(),
                 Amount = request.Amount,
                 Type = request.Type,
-                Description = request.Description,
+                Description = request.Description?.Trim(),
                 TransactionDate = request.TransactionDate
             };
 
             _context.Transactions.Add(transaction);
             await _context.SaveChangesAsync();
 
-            return Ok(new
+            var response = new
             {
-                message = "Transaction created successfully.",
-                transaction
-            });
+                transaction.Id,
+                transaction.Title,
+                transaction.Amount,
+                transaction.Type,
+                transaction.Description,
+                transaction.CategoryId,
+                CategoryName = category.Name,
+                transaction.TransactionDate,
+                transaction.CreatedAt
+            };
+
+            return CreatedAtAction(
+                nameof(GetTransactions),
+                new { },
+                new
+                {
+                    message = "Transaction created successfully.",
+                    transaction = response
+                });
         }
+
 
         // GET ALL TRANSACTIONS
 

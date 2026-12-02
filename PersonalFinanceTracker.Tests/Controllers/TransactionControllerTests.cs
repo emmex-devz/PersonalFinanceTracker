@@ -13,7 +13,7 @@ namespace PersonalFinanceTracker.Tests.Controllers
     public class TransactionControllerTests
     {
         [Fact]
-        public async Task CreateTransaction_WithValidDetails_ReturnsSuccess()
+        public async Task CreateTransaction_WithValidDetails_ReturnsCreated()
         {
             // Arrange
             var options = new DbContextOptionsBuilder<ApplicationDbContext>()
@@ -74,9 +74,58 @@ namespace PersonalFinanceTracker.Tests.Controllers
             var result = await controller.CreateTransaction(request);
 
             // Assert
-            var okResult = Assert.IsType<OkObjectResult>(result);
+            var createdResult = Assert.IsType<CreatedAtActionResult>(result);
 
-            Assert.Equal(200, okResult.StatusCode);
+            Assert.Equal(201, createdResult.StatusCode);
+            Assert.Equal(
+                nameof(TransactionController.GetTransactions),
+                createdResult.ActionName
+            );
+
+            Assert.NotNull(createdResult.Value);
+
+            var responseType = createdResult.Value.GetType();
+
+            var transactionProperty = responseType.GetProperty("transaction");
+
+            Assert.NotNull(transactionProperty);
+
+            var responseTransaction = transactionProperty!.GetValue(
+                createdResult.Value
+            );
+
+            Assert.NotNull(responseTransaction);
+
+            var transactionType = responseTransaction.GetType();
+
+            Assert.Equal(
+                1,
+                transactionType.GetProperty("Id")!.GetValue(responseTransaction)
+            );
+
+            Assert.Equal(
+                "Bought groceries",
+                transactionType.GetProperty("Title")!.GetValue(responseTransaction)
+            );
+
+            Assert.Equal(
+                15000m,
+                transactionType.GetProperty("Amount")!.GetValue(responseTransaction)
+            );
+
+            Assert.Equal(
+                "Expense",
+                transactionType.GetProperty("Type")!.GetValue(responseTransaction)
+            );
+
+            Assert.Equal(
+                "Food",
+                transactionType.GetProperty("CategoryName")!.GetValue(responseTransaction)
+            );
+
+            // Ensure the response does not expose navigation properties.
+            Assert.Null(transactionType.GetProperty("Category"));
+            Assert.Null(transactionType.GetProperty("User"));
 
             var savedTransaction = await context.Transactions
                 .FirstOrDefaultAsync();
@@ -128,9 +177,9 @@ namespace PersonalFinanceTracker.Tests.Controllers
             var controller = new TransactionController(context);
 
             var claims = new List<Claim>
-    {
-        new Claim(ClaimTypes.NameIdentifier, "2")
-    };
+            {
+                new Claim(ClaimTypes.NameIdentifier, "2")
+            };
 
             var identity = new ClaimsIdentity(claims);
 
@@ -156,7 +205,6 @@ namespace PersonalFinanceTracker.Tests.Controllers
 
             // Assert
             Assert.IsType<BadRequestObjectResult>(result);
-
             Assert.Empty(await context.Transactions.ToListAsync());
         }
 
@@ -203,9 +251,9 @@ namespace PersonalFinanceTracker.Tests.Controllers
             var controller = new TransactionController(context);
 
             var claims = new List<Claim>
-    {
-        new Claim(ClaimTypes.NameIdentifier, "1")
-    };
+            {
+                new Claim(ClaimTypes.NameIdentifier, "1")
+            };
 
             var identity = new ClaimsIdentity(claims);
 
@@ -287,9 +335,9 @@ namespace PersonalFinanceTracker.Tests.Controllers
             var controller = new TransactionController(context);
 
             var claims = new List<Claim>
-    {
-        new Claim(ClaimTypes.NameIdentifier, "1")
-    };
+            {
+                new Claim(ClaimTypes.NameIdentifier, "1")
+            };
 
             var identity = new ClaimsIdentity(claims);
 
@@ -364,11 +412,10 @@ namespace PersonalFinanceTracker.Tests.Controllers
 
             var controller = new TransactionController(context);
 
-            // Authenticate as User Two
             var claims = new List<Claim>
-    {
-        new Claim(ClaimTypes.NameIdentifier, "2")
-    };
+            {
+                new Claim(ClaimTypes.NameIdentifier, "2")
+            };
 
             var identity = new ClaimsIdentity(claims);
 
@@ -386,7 +433,6 @@ namespace PersonalFinanceTracker.Tests.Controllers
             // Assert
             Assert.IsType<NotFoundObjectResult>(result);
 
-            // Confirm the original transaction still exists
             var transaction = await context.Transactions
                 .FirstOrDefaultAsync(t => t.Id == 1);
 
@@ -411,7 +457,6 @@ namespace PersonalFinanceTracker.Tests.Controllers
                 Email = "test@example.com"
             });
 
-            // This category is for Income
             context.Categories.Add(new Category
             {
                 Id = 1,
@@ -425,9 +470,9 @@ namespace PersonalFinanceTracker.Tests.Controllers
             var controller = new TransactionController(context);
 
             var claims = new List<Claim>
-    {
-        new Claim(ClaimTypes.NameIdentifier, "1")
-    };
+            {
+                new Claim(ClaimTypes.NameIdentifier, "1")
+            };
 
             var identity = new ClaimsIdentity(claims);
 
@@ -439,7 +484,6 @@ namespace PersonalFinanceTracker.Tests.Controllers
                 }
             };
 
-            // The transaction is Expense, but the category is Income
             var request = new CreateTransactionRequestDto
             {
                 Title = "Bought groceries",
@@ -454,8 +498,6 @@ namespace PersonalFinanceTracker.Tests.Controllers
 
             // Assert
             Assert.IsType<BadRequestObjectResult>(result);
-
-            // Confirm that no transaction was saved
             Assert.Empty(context.Transactions);
         }
 
@@ -523,9 +565,9 @@ namespace PersonalFinanceTracker.Tests.Controllers
             var controller = new TransactionController(context);
 
             var claims = new List<Claim>
-    {
-        new Claim(ClaimTypes.NameIdentifier, "1")
-    };
+            {
+                new Claim(ClaimTypes.NameIdentifier, "1")
+            };
 
             var identity = new ClaimsIdentity(claims);
 
@@ -546,7 +588,6 @@ namespace PersonalFinanceTracker.Tests.Controllers
             Assert.Equal(200, okResult.StatusCode);
 
             var response = okResult.Value!;
-
             var responseType = response.GetType();
 
             var transactions = responseType
@@ -630,9 +671,9 @@ namespace PersonalFinanceTracker.Tests.Controllers
             var controller = new TransactionController(context);
 
             var claims = new List<Claim>
-    {
-        new Claim(ClaimTypes.NameIdentifier, "1")
-    };
+            {
+                new Claim(ClaimTypes.NameIdentifier, "1")
+            };
 
             var identity = new ClaimsIdentity(claims);
 
@@ -735,11 +776,10 @@ namespace PersonalFinanceTracker.Tests.Controllers
 
             var controller = new TransactionController(context);
 
-            // Authenticate as User Two
             var claims = new List<Claim>
-    {
-        new Claim(ClaimTypes.NameIdentifier, "2")
-    };
+            {
+                new Claim(ClaimTypes.NameIdentifier, "2")
+            };
 
             var identity = new ClaimsIdentity(claims);
 
@@ -766,7 +806,6 @@ namespace PersonalFinanceTracker.Tests.Controllers
             // Assert
             Assert.IsType<NotFoundObjectResult>(result);
 
-            // Confirm the original transaction remains unchanged
             var originalTransaction = await context.Transactions
                 .FirstOrDefaultAsync(t => t.Id == 1);
 
@@ -775,6 +814,5 @@ namespace PersonalFinanceTracker.Tests.Controllers
             Assert.Equal(15000, originalTransaction.Amount);
             Assert.Equal(1, originalTransaction.UserId);
         }
-
     }
 }

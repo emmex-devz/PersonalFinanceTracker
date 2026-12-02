@@ -2,13 +2,13 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
-using Microsoft.IdentityModel.Tokens;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-using PersonalFinanceTracker.Infrastructure.Data;
+using Microsoft.IdentityModel.Tokens;
 using PersonalFinanceTracker.API.DTOs;
 using PersonalFinanceTracker.Domain.Entities;
+using PersonalFinanceTracker.Infrastructure.Data;
 
 namespace PersonalFinanceTracker.API.Controllers
 {
@@ -29,18 +29,18 @@ namespace PersonalFinanceTracker.API.Controllers
             _passwordHasher = new PasswordHasher<User>();
         }
 
-        // USER REGISTRATION
         [HttpPost("register")]
         public async Task<IActionResult> Register(RegisterRequestDto request)
         {
             var email = request.Email.Trim().ToLowerInvariant();
+            var fullName = request.FullName.Trim();
 
             var existingUser = await _context.Users
                 .AnyAsync(u => u.Email == email);
 
             if (existingUser)
             {
-                return BadRequest(new
+                return Conflict(new
                 {
                     message = "An account with this email already exists."
                 });
@@ -48,7 +48,7 @@ namespace PersonalFinanceTracker.API.Controllers
 
             var user = new User
             {
-                FullName = request.FullName,
+                FullName = fullName,
                 Email = email
             };
 
@@ -59,9 +59,29 @@ namespace PersonalFinanceTracker.API.Controllers
 
             _context.Users.Add(user);
 
-            await _context.SaveChangesAsync();
+            try
+            {
+                await _context.SaveChangesAsync();
+            }
+            catch (DbUpdateException)
+            {
+                // Handle a duplicate email inserted by another request
+                // after our initial existence check.
+                var emailAlreadyExists = await _context.Users
+                    .AnyAsync(u => u.Email == email);
 
-            return Ok(new
+                if (emailAlreadyExists)
+                {
+                    return Conflict(new
+                    {
+                        message = "An account with this email already exists."
+                    });
+                }
+
+                throw;
+            }
+
+            var response = new
             {
                 message = "Account created successfully.",
                 user = new
@@ -71,10 +91,16 @@ namespace PersonalFinanceTracker.API.Controllers
                     user.Email,
                     user.CreatedAt
                 }
-            });
+            };
+
+            return CreatedAtAction(
+                nameof(ProfileController.GetProfile),
+                "Profile",
+                null,
+                response
+            );
         }
 
-        // USER LOGIN
         [HttpPost("login")]
         public async Task<IActionResult> Login(LoginRequestDto request)
         {
@@ -105,7 +131,17 @@ namespace PersonalFinanceTracker.API.Controllers
                 });
             }
 
-            // Create user claims
+            // Upgrade the password hash if the hashing settings have changed.
+            if (passwordResult == PasswordVerificationResult.SuccessRehashNeeded)
+            {
+                user.PasswordHash = _passwordHasher.HashPassword(
+                    user,
+                    request.Password
+                );
+
+                await _context.SaveChangesAsync();
+            }
+
             var claims = new[]
             {
                 new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
@@ -113,11 +149,8 @@ namespace PersonalFinanceTracker.API.Controllers
                 new Claim(ClaimTypes.Email, user.Email)
             };
 
-            // Create signing key
             var key = new SymmetricSecurityKey(
-                Encoding.UTF8.GetBytes(
-                    _configuration["Jwt:Key"]!
-                )
+                Encoding.UTF8.GetBytes(_configuration["Jwt:Key"]!)
             );
 
             var credentials = new SigningCredentials(
@@ -125,16 +158,15 @@ namespace PersonalFinanceTracker.API.Controllers
                 SecurityAlgorithms.HmacSha256
             );
 
-            // Generate JWT token
+            var expiryMinutes = Convert.ToDouble(
+                _configuration["Jwt:ExpiryInMinutes"]
+            );
+
             var token = new JwtSecurityToken(
                 issuer: _configuration["Jwt:Issuer"],
                 audience: _configuration["Jwt:Audience"],
                 claims: claims,
-                expires: DateTime.UtcNow.AddMinutes(
-                    Convert.ToDouble(
-                        _configuration["Jwt:ExpiryInMinutes"]
-                    )
-                ),
+                expires: DateTime.UtcNow.AddMinutes(expiryMinutes),
                 signingCredentials: credentials
             );
 
