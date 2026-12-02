@@ -26,3 +26,10 @@ appsettings.Development.json
 
 # NuGet
 *.nupkg
+# Deployment and signing credentials
+*.pfx
+*.p12
+*.key
+*.pem
+*.publishsettings
+*.pubxml.user
