@@ -1,12 +1,13 @@
-﻿
-using System.ComponentModel.DataAnnotations;
+﻿using System.ComponentModel.DataAnnotations;
 
 namespace PersonalFinanceTracker.API.DTOs
 {
     public class RegisterRequestDto
     {
         [Required]
-        [StringLength(100)]
+        [StringLength(100, MinimumLength = 2)]
+        [RegularExpression(@"^(?=.*\S).+$",
+            ErrorMessage = "Full name cannot be empty or whitespace.")]
         public string FullName { get; set; } = string.Empty;
 
         [Required]

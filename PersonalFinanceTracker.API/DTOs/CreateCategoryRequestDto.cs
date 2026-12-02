@@ -1,12 +1,13 @@
-﻿
-using System.ComponentModel.DataAnnotations;
+﻿using System.ComponentModel.DataAnnotations;
 
 namespace PersonalFinanceTracker.API.DTOs
 {
     public class CreateCategoryRequestDto
     {
         [Required]
-        [MaxLength(50)]
+        [StringLength(50, MinimumLength = 1)]
+        [RegularExpression(@"^(?=.*\S).+$",
+            ErrorMessage = "Category name cannot be empty or whitespace.")]
         public string Name { get; set; } = string.Empty;
 
         [Required]
@@ -17,4 +18,3 @@ namespace PersonalFinanceTracker.API.DTOs
         public string Type { get; set; } = string.Empty;
     }
 }
-
