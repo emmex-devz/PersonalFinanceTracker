@@ -2,9 +2,9 @@
 
 [![.NET Build and Test](https://github.com/emmex-devz/PersonalFinanceTracker/actions/workflows/dotnet.yml/badge.svg)](https://github.com/emmex-devz/PersonalFinanceTracker/actions/workflows/dotnet.yml)
 
-A secure personal finance REST API built with **C#, ASP.NET Core Web API, .NET 10, and Microsoft SQL Server**.
+A secure personal finance management REST API built with **C#, ASP.NET Core Web API, .NET 10, and Microsoft SQL Server**.
 
-PersonalFinanceTracker enables users to manage income, expenses, financial categories, and monthly financial summaries through authenticated API endpoints.
+PersonalFinanceTracker allows authenticated users to manage income, expenses, financial categories, and financial summaries through a structured and secure API.
 
 ## Overview
 
@@ -91,7 +91,4 @@ PersonalFinanceTracker
 |---|---|---|
 | POST | `/api/Auth/register` | Register a new user |
 | POST | `/api/Auth/login` | Authenticate a user |
-| GET | `/api/Profile` | Retrieve the authenticated user's profile |
-| GET | `/api/Category` | Retrieve user categories |
-| POST | `/api/Category` | Create a category |
-| GET | `/api
+| GET | `/
