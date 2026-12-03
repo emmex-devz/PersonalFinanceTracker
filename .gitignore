@@ -33,3 +33,6 @@ appsettings.Development.json
 *.pem
 *.publishsettings
 *.pubxml.user
+
+appsettings.*.json
+!appsettings.json
