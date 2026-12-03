@@ -2,8 +2,10 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using PersonalFinanceTracker.API.Controllers;
+using PersonalFinanceTracker.Application.Services;
 using PersonalFinanceTracker.Domain.Entities;
 using PersonalFinanceTracker.Infrastructure.Data;
+using PersonalFinanceTracker.Infrastructure.Repositories;
 using System.Security.Claims;
 using Xunit;
 
@@ -68,7 +70,9 @@ namespace PersonalFinanceTracker.Tests.Controllers
             ApplicationDbContext context,
             int? userId = 1)
         {
-            var controller = new FinancialSummaryController(context);
+            var repository = new FinancialSummaryRepository(context);
+            var service = new FinancialSummaryService(repository);
+            var controller = new FinancialSummaryController(service);
 
             var claims = userId.HasValue
                 ? new List<Claim>
@@ -134,7 +138,6 @@ namespace PersonalFinanceTracker.Tests.Controllers
             await context.SaveChangesAsync();
 
             var controller = CreateController(context);
-
             var result = await controller.GetSummary();
 
             var okResult = Assert.IsType<OkObjectResult>(result);
@@ -181,7 +184,6 @@ namespace PersonalFinanceTracker.Tests.Controllers
             await context.SaveChangesAsync();
 
             var controller = CreateController(context, 1);
-
             var result = await controller.GetSummary();
 
             var okResult = Assert.IsType<OkObjectResult>(result);
@@ -197,7 +199,6 @@ namespace PersonalFinanceTracker.Tests.Controllers
             await SeedBaseData(context);
 
             var controller = CreateController(context);
-
             var result = await controller.GetSummary();
 
             var okResult = Assert.IsType<OkObjectResult>(result);
@@ -218,7 +219,6 @@ namespace PersonalFinanceTracker.Tests.Controllers
             using var context = CreateContext();
 
             var controller = CreateController(context, null);
-
             var result = await controller.GetSummary();
 
             Assert.IsType<UnauthorizedResult>(result);
@@ -266,7 +266,6 @@ namespace PersonalFinanceTracker.Tests.Controllers
             await context.SaveChangesAsync();
 
             var controller = CreateController(context);
-
             var result = await controller.GetMonthlySummary(2026, 11);
 
             var okResult = Assert.IsType<OkObjectResult>(result);
@@ -323,7 +322,6 @@ namespace PersonalFinanceTracker.Tests.Controllers
             await context.SaveChangesAsync();
 
             var controller = CreateController(context, 1);
-
             var result = await controller.GetMonthlySummary(2026, 11);
 
             var okResult = Assert.IsType<OkObjectResult>(result);
@@ -347,7 +345,6 @@ namespace PersonalFinanceTracker.Tests.Controllers
             using var context = CreateContext();
 
             var controller = CreateController(context);
-
             var result = await controller.GetMonthlySummary(year, month);
 
             Assert.IsType<BadRequestObjectResult>(result);
@@ -359,7 +356,6 @@ namespace PersonalFinanceTracker.Tests.Controllers
             using var context = CreateContext();
 
             var controller = CreateController(context, null);
-
             var result = await controller.GetMonthlySummary(2026, 11);
 
             Assert.IsType<UnauthorizedResult>(result);

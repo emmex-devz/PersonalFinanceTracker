@@ -1,6 +1,7 @@
 
 using Microsoft.EntityFrameworkCore;
 using PersonalFinanceTracker.Application.Interfaces;
+using PersonalFinanceTracker.Application.Models;
 using PersonalFinanceTracker.Domain.Entities;
 using PersonalFinanceTracker.Infrastructure.Data;
 
@@ -49,6 +50,50 @@ namespace PersonalFinanceTracker.Infrastructure.Repositories
         {
             _context.Transactions.Remove(transaction);
             return Task.CompletedTask;
+        }
+
+        public async Task<(List<Transaction> Transactions, int TotalCount)>
+            GetTransactionsAsync(
+                int userId,
+                TransactionFilter filter)
+        {
+            var query = _context.Transactions
+                .AsNoTracking()
+                .Where(t => t.UserId == userId);
+
+            if (!string.IsNullOrWhiteSpace(filter.Type))
+            {
+                query = query.Where(t => t.Type == filter.Type);
+            }
+
+            if (filter.CategoryId.HasValue)
+            {
+                query = query.Where(t =>
+                    t.CategoryId == filter.CategoryId.Value);
+            }
+
+            if (filter.StartDate.HasValue)
+            {
+                query = query.Where(t =>
+                    t.TransactionDate >= filter.StartDate.Value);
+            }
+
+            if (filter.EndDate.HasValue)
+            {
+                query = query.Where(t =>
+                    t.TransactionDate <= filter.EndDate.Value);
+            }
+
+            var totalCount = await query.CountAsync();
+
+            var transactions = await query
+                .OrderByDescending(t => t.TransactionDate)
+                .ThenByDescending(t => t.Id)
+                .Skip((filter.Page - 1) * filter.PageSize)
+                .Take(filter.PageSize)
+                .ToListAsync();
+
+            return (transactions, totalCount);
         }
     }
 }

@@ -2,11 +2,14 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 using PersonalFinanceTracker.API.Controllers;
 using PersonalFinanceTracker.API.DTOs;
+using PersonalFinanceTracker.Application.Interfaces;
+using PersonalFinanceTracker.Application.Services;
 using PersonalFinanceTracker.Domain.Entities;
 using PersonalFinanceTracker.Infrastructure.Data;
+using PersonalFinanceTracker.Infrastructure.Repositories;
+using PersonalFinanceTracker.Infrastructure.Security;
 using Xunit;
 
 namespace PersonalFinanceTracker.Tests.Controllers
@@ -22,24 +25,38 @@ namespace PersonalFinanceTracker.Tests.Controllers
             return new ApplicationDbContext(options);
         }
 
-        private static IConfiguration CreateConfiguration()
+        private static AuthController CreateController(
+            ApplicationDbContext context)
         {
-            return new ConfigurationBuilder()
-                .AddInMemoryCollection(new Dictionary<string, string?>
-                {
-                    ["Jwt:Key"] = "PersonalFinanceTracker_SecretKey_2026_Secure!",
-                    ["Jwt:Issuer"] = "PersonalFinanceTracker.API",
-                    ["Jwt:Audience"] = "PersonalFinanceTracker.Client",
-                    ["Jwt:ExpiryInMinutes"] = "60"
-                })
-                .Build();
+            IAuthRepository repository = new AuthRepository(context);
+
+            IPasswordService passwordService =
+                new AspNetPasswordService();
+
+            var settings = new JwtSettings
+            {
+                Key = "PersonalFinanceTracker_SecretKey_2026_Secure!",
+                Issuer = "PersonalFinanceTracker.API",
+                Audience = "PersonalFinanceTracker.Client",
+                ExpiryInMinutes = 60
+            };
+
+            ITokenGenerator tokenGenerator =
+                new JwtTokenGenerator(settings);
+
+            IAuthService authService = new AuthService(
+                repository,
+                passwordService,
+                tokenGenerator);
+
+            return new AuthController(authService);
         }
 
         [Fact]
         public async Task Register_WithValidDetails_ReturnsCreated()
         {
             using var context = CreateContext();
-            var controller = new AuthController(context, CreateConfiguration());
+            var controller = CreateController(context);
 
             var request = new RegisterRequestDto
             {
@@ -50,7 +67,8 @@ namespace PersonalFinanceTracker.Tests.Controllers
 
             var result = await controller.Register(request);
 
-            var createdResult = Assert.IsType<CreatedAtActionResult>(result);
+            var createdResult = Assert.IsType<CreatedAtActionResult>(
+                result);
 
             Assert.Equal(201, createdResult.StatusCode);
             Assert.Equal("GetProfile", createdResult.ActionName);
@@ -67,20 +85,18 @@ namespace PersonalFinanceTracker.Tests.Controllers
             var passwordResult = passwordHasher.VerifyHashedPassword(
                 savedUser,
                 savedUser.PasswordHash,
-                "Password123"
-            );
+                "Password123");
 
             Assert.NotEqual(
                 PasswordVerificationResult.Failed,
-                passwordResult
-            );
+                passwordResult);
         }
 
         [Fact]
         public async Task Register_WithExistingEmail_ReturnsConflict()
         {
             using var context = CreateContext();
-            var controller = new AuthController(context, CreateConfiguration());
+            var controller = CreateController(context);
 
             var firstRequest = new RegisterRequestDto
             {
@@ -107,7 +123,7 @@ namespace PersonalFinanceTracker.Tests.Controllers
         public async Task Register_TrimsFullNameAndNormalizesEmail()
         {
             using var context = CreateContext();
-            var controller = new AuthController(context, CreateConfiguration());
+            var controller = CreateController(context);
 
             var request = new RegisterRequestDto
             {
@@ -128,7 +144,7 @@ namespace PersonalFinanceTracker.Tests.Controllers
         public async Task Login_WithValidDetails_ReturnsAccessToken()
         {
             using var context = CreateContext();
-            var controller = new AuthController(context, CreateConfiguration());
+            var controller = CreateController(context);
 
             var user = new User
             {
@@ -140,8 +156,7 @@ namespace PersonalFinanceTracker.Tests.Controllers
 
             user.PasswordHash = passwordHasher.HashPassword(
                 user,
-                "Password123"
-            );
+                "Password123");
 
             context.Users.Add(user);
             await context.SaveChangesAsync();
@@ -171,7 +186,7 @@ namespace PersonalFinanceTracker.Tests.Controllers
         public async Task Login_WithIncorrectPassword_ReturnsUnauthorized()
         {
             using var context = CreateContext();
-            var controller = new AuthController(context, CreateConfiguration());
+            var controller = CreateController(context);
 
             var user = new User
             {
@@ -183,8 +198,7 @@ namespace PersonalFinanceTracker.Tests.Controllers
 
             user.PasswordHash = passwordHasher.HashPassword(
                 user,
-                "Password123"
-            );
+                "Password123");
 
             context.Users.Add(user);
             await context.SaveChangesAsync();
@@ -204,7 +218,7 @@ namespace PersonalFinanceTracker.Tests.Controllers
         public async Task Login_WithUnknownEmail_ReturnsUnauthorized()
         {
             using var context = CreateContext();
-            var controller = new AuthController(context, CreateConfiguration());
+            var controller = CreateController(context);
 
             var request = new LoginRequestDto
             {
@@ -221,7 +235,7 @@ namespace PersonalFinanceTracker.Tests.Controllers
         public async Task Login_WithMixedCaseEmail_ReturnsAccessToken()
         {
             using var context = CreateContext();
-            var controller = new AuthController(context, CreateConfiguration());
+            var controller = CreateController(context);
 
             var user = new User
             {
@@ -233,8 +247,7 @@ namespace PersonalFinanceTracker.Tests.Controllers
 
             user.PasswordHash = passwordHasher.HashPassword(
                 user,
-                "Password123"
-            );
+                "Password123");
 
             context.Users.Add(user);
             await context.SaveChangesAsync();

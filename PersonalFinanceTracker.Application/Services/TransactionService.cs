@@ -1,5 +1,6 @@
 
 using PersonalFinanceTracker.Application.Interfaces;
+using PersonalFinanceTracker.Application.Models;
 using PersonalFinanceTracker.Domain.Entities;
 
 namespace PersonalFinanceTracker.Application.Services
@@ -39,14 +40,46 @@ namespace PersonalFinanceTracker.Application.Services
                 Title = title.Trim(),
                 Amount = amount,
                 Type = type,
-                Description = description,
-                TransactionDate = transactionDate
+                Description = description?.Trim(),
+                TransactionDate = transactionDate,
+                Category = category
             };
 
             await _repository.AddTransactionAsync(transaction);
             await _repository.SaveChangesAsync();
 
             return transaction;
+        }
+
+        public async Task<(List<Transaction> Transactions, int TotalCount)>
+            GetTransactionsAsync(
+                int userId,
+                TransactionFilter filter)
+        {
+            if (filter.Page < 1)
+                throw new ArgumentException("Page must be greater than zero.");
+
+            if (filter.PageSize < 1 || filter.PageSize > 100)
+                throw new ArgumentException("Page size must be between 1 and 100.");
+
+            if (filter.Type != null &&
+                filter.Type != "Income" &&
+                filter.Type != "Expense")
+            {
+                throw new ArgumentException(
+                    "Type must be Income or Expense.");
+            }
+
+            if (filter.StartDate.HasValue &&
+                filter.EndDate.HasValue &&
+                filter.StartDate > filter.EndDate)
+            {
+                throw new ArgumentException(
+                    "Start date cannot be later than end date.");
+            }
+
+            return await _repository.GetTransactionsAsync(
+                userId, filter);
         }
 
         public async Task<bool> UpdateTransactionAsync(
@@ -80,6 +113,7 @@ namespace PersonalFinanceTracker.Application.Services
             transaction.Type = type;
             transaction.Description = description;
             transaction.CategoryId = categoryId;
+            transaction.Category = category;
             transaction.TransactionDate = transactionDate;
 
             await _repository.SaveChangesAsync();

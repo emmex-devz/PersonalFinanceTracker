@@ -1,9 +1,7 @@
-
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
-using PersonalFinanceTracker.Infrastructure.Data;
+using PersonalFinanceTracker.Application.Interfaces;
 
 namespace PersonalFinanceTracker.API.Controllers
 {
@@ -12,15 +10,14 @@ namespace PersonalFinanceTracker.API.Controllers
     [Authorize]
     public class FinancialSummaryController : ControllerBase
     {
-        private readonly ApplicationDbContext _context;
+        private readonly IFinancialSummaryService _summaryService;
 
         public FinancialSummaryController(
-            ApplicationDbContext context)
+            IFinancialSummaryService summaryService)
         {
-            _context = context;
+            _summaryService = summaryService;
         }
 
-        // GET OVERALL FINANCIAL SUMMARY
         [HttpGet]
         public async Task<IActionResult> GetSummary()
         {
@@ -30,23 +27,16 @@ namespace PersonalFinanceTracker.API.Controllers
             if (!int.TryParse(userIdValue, out var userId))
                 return Unauthorized();
 
-            var totalIncome = await _context.Transactions
-                .Where(t => t.UserId == userId && t.Type == "Income")
-                .SumAsync(t => (decimal?)t.Amount) ?? 0;
-
-            var totalExpenses = await _context.Transactions
-                .Where(t => t.UserId == userId && t.Type == "Expense")
-                .SumAsync(t => (decimal?)t.Amount) ?? 0;
+            var summary = await _summaryService.GetSummaryAsync(userId);
 
             return Ok(new
             {
-                totalIncome,
-                totalExpenses,
-                balance = totalIncome - totalExpenses
+                totalIncome = summary.TotalIncome,
+                totalExpenses = summary.TotalExpenses,
+                balance = summary.TotalIncome - summary.TotalExpenses
             });
         }
 
-        // GET MONTHLY FINANCIAL SUMMARY
         [HttpGet("monthly")]
         public async Task<IActionResult> GetMonthlySummary(
             int year,
@@ -66,33 +56,17 @@ namespace PersonalFinanceTracker.API.Controllers
                 });
             }
 
-            var startDate = new DateTime(year, month, 1);
-            var endDate = startDate.AddMonths(1);
-
-            var transactions = _context.Transactions
-                .Where(t =>
-                    t.UserId == userId &&
-                    t.TransactionDate >= startDate &&
-                    t.TransactionDate < endDate);
-
-            var totalIncome = await transactions
-                .Where(t => t.Type == "Income")
-                .SumAsync(t => (decimal?)t.Amount) ?? 0;
-
-            var totalExpenses = await transactions
-                .Where(t => t.Type == "Expense")
-                .SumAsync(t => (decimal?)t.Amount) ?? 0;
-
-            var transactionCount = await transactions.CountAsync();
+            var summary = await _summaryService.GetMonthlySummaryAsync(
+                userId, year, month);
 
             return Ok(new
             {
                 year,
                 month,
-                totalIncome,
-                totalExpenses,
-                balance = totalIncome - totalExpenses,
-                transactionCount
+                totalIncome = summary.TotalIncome,
+                totalExpenses = summary.TotalExpenses,
+                balance = summary.TotalIncome - summary.TotalExpenses,
+                transactionCount = summary.TransactionCount
             });
         }
     }

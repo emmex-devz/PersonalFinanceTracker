@@ -1,11 +1,8 @@
-
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
-using PersonalFinanceTracker.Infrastructure.Data;
 using PersonalFinanceTracker.API.DTOs;
-using PersonalFinanceTracker.Domain.Entities;
+using PersonalFinanceTracker.Application.Interfaces;
 
 namespace PersonalFinanceTracker.API.Controllers
 {
@@ -14,14 +11,13 @@ namespace PersonalFinanceTracker.API.Controllers
     [Authorize]
     public class CategoryController : ControllerBase
     {
-        private readonly ApplicationDbContext _context;
+        private readonly ICategoryService _categoryService;
 
-        public CategoryController(ApplicationDbContext context)
+        public CategoryController(ICategoryService categoryService)
         {
-            _context = context;
+            _categoryService = categoryService;
         }
 
-        // CREATE CATEGORY
         [HttpPost]
         public async Task<IActionResult> CreateCategory(
             CreateCategoryRequestDto request)
@@ -30,20 +26,12 @@ namespace PersonalFinanceTracker.API.Controllers
                 ClaimTypes.NameIdentifier)?.Value;
 
             if (!int.TryParse(userIdValue, out var userId))
-            {
                 return Unauthorized();
-            }
 
-            var category = new Category
-            {
-                UserId = userId,
-                Name = request.Name.Trim(),
-                Type = request.Type
-            };
-
-            _context.Categories.Add(category);
-
-            await _context.SaveChangesAsync();
+            var category = await _categoryService.CreateCategoryAsync(
+                userId,
+                request.Name,
+                request.Type);
 
             return Ok(new
             {
@@ -58,7 +46,6 @@ namespace PersonalFinanceTracker.API.Controllers
             });
         }
 
-        // GET ALL USER CATEGORIES
         [HttpGet]
         public async Task<IActionResult> GetCategories()
         {
@@ -66,22 +53,19 @@ namespace PersonalFinanceTracker.API.Controllers
                 ClaimTypes.NameIdentifier)?.Value;
 
             if (!int.TryParse(userIdValue, out var userId))
-            {
                 return Unauthorized();
-            }
 
-            var categories = await _context.Categories
-                .Where(c => c.UserId == userId)
-                .Select(c => new
-                {
-                    c.Id,
-                    c.Name,
-                    c.Type,
-                    c.CreatedAt
-                })
-                .ToListAsync();
+            var categories = await _categoryService.GetCategoriesAsync(userId);
 
-            return Ok(categories);
+            var result = categories.Select(c => new
+            {
+                c.Id,
+                c.Name,
+                c.Type,
+                c.CreatedAt
+            });
+
+            return Ok(result);
         }
     }
 }

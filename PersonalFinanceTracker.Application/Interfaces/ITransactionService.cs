@@ -1,5 +1,6 @@
 
 using PersonalFinanceTracker.Domain.Entities;
+using PersonalFinanceTracker.Application.Models;
 
 namespace PersonalFinanceTracker.Application.Interfaces
 {
@@ -13,6 +14,11 @@ namespace PersonalFinanceTracker.Application.Interfaces
             string type,
             string? description,
             DateTime transactionDate);
+
+        Task<(List<Transaction> Transactions, int TotalCount)>
+            GetTransactionsAsync(
+                int userId,
+                TransactionFilter filter);
 
         Task<bool> UpdateTransactionAsync(
             int userId,

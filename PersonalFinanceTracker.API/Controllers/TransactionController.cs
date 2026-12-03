@@ -1,11 +1,10 @@
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
-using PersonalFinanceTracker.Infrastructure.Data;
 using PersonalFinanceTracker.API.DTOs;
-using PersonalFinanceTracker.Domain.Entities;
+using PersonalFinanceTracker.Application.Interfaces;
+using PersonalFinanceTracker.Application.Models;
 
 namespace PersonalFinanceTracker.API.Controllers
 {
@@ -14,15 +13,14 @@ namespace PersonalFinanceTracker.API.Controllers
     [Authorize]
     public class TransactionController : ControllerBase
     {
-        private readonly ApplicationDbContext _context;
+        private readonly ITransactionService _transactionService;
 
-        public TransactionController(ApplicationDbContext context)
+        public TransactionController(ITransactionService transactionService)
         {
-            _context = context;
+            _transactionService = transactionService;
         }
 
         // CREATE TRANSACTION
-
         [HttpPost]
         public async Task<IActionResult> CreateTransaction(
             CreateTransactionRequestDto request)
@@ -33,68 +31,44 @@ namespace PersonalFinanceTracker.API.Controllers
             if (!int.TryParse(userIdValue, out var userId))
                 return Unauthorized();
 
-            var category = await _context.Categories
-                .FirstOrDefaultAsync(c =>
-                    c.Id == request.CategoryId &&
-                    c.UserId == userId);
-
-            if (category == null)
+            try
             {
-                return BadRequest(new
-                {
-                    message = "Category not found."
-                });
+                var transaction = await _transactionService.CreateTransactionAsync(
+                    userId,
+                    request.CategoryId,
+                    request.Title,
+                    request.Amount,
+                    request.Type,
+                    request.Description,
+                    request.TransactionDate);
+
+                return CreatedAtAction(
+                    nameof(GetTransactions),
+                    new { },
+                    new
+                    {
+                        message = "Transaction created successfully.",
+                        transaction = new
+                        {
+                            transaction.Id,
+                            transaction.Title,
+                            transaction.Amount,
+                            transaction.Type,
+                            transaction.Description,
+                            transaction.CategoryId,
+                            CategoryName = transaction.Category?.Name,
+                            transaction.TransactionDate,
+                            transaction.CreatedAt
+                        }
+                    });
             }
-
-            if (category.Type != request.Type)
+            catch (InvalidOperationException ex)
             {
-                return BadRequest(new
-                {
-                    message = "Transaction type must match category type."
-                });
+                return BadRequest(new { message = ex.Message });
             }
-
-            var transaction = new Transaction
-            {
-                UserId = userId,
-                CategoryId = request.CategoryId,
-                Title = request.Title.Trim(),
-                Amount = request.Amount,
-                Type = request.Type,
-                Description = request.Description?.Trim(),
-                TransactionDate = request.TransactionDate
-            };
-
-            _context.Transactions.Add(transaction);
-            await _context.SaveChangesAsync();
-
-            var response = new
-            {
-                transaction.Id,
-                transaction.Title,
-                transaction.Amount,
-                transaction.Type,
-                transaction.Description,
-                transaction.CategoryId,
-                CategoryName = category.Name,
-                transaction.TransactionDate,
-                transaction.CreatedAt
-            };
-
-            return CreatedAtAction(
-                nameof(GetTransactions),
-                new { },
-                new
-                {
-                    message = "Transaction created successfully.",
-                    transaction = response
-                });
         }
 
-
         // GET ALL TRANSACTIONS
-
-
         [HttpGet]
         public async Task<IActionResult> GetTransactions(
             int page = 1,
@@ -110,57 +84,22 @@ namespace PersonalFinanceTracker.API.Controllers
             if (!int.TryParse(userIdValue, out var userId))
                 return Unauthorized();
 
-            if (page < 1 || pageSize < 1 || pageSize > 100)
+            try
             {
-                return BadRequest(new
+                var filter = new TransactionFilter
                 {
-                    message = "Invalid page or page size."
-                });
-            }
+                    Page = page,
+                    PageSize = pageSize,
+                    Type = type,
+                    CategoryId = categoryId,
+                    StartDate = startDate,
+                    EndDate = endDate
+                };
 
-            if (type != null &&
-                type != "Income" &&
-                type != "Expense")
-            {
-                return BadRequest(new
-                {
-                    message = "Type must be Income or Expense."
-                });
-            }
+                var result = await _transactionService.GetTransactionsAsync(
+                    userId, filter);
 
-            if (startDate.HasValue &&
-                endDate.HasValue &&
-                startDate > endDate)
-            {
-                return BadRequest(new
-                {
-                    message = "Start date cannot be later than end date."
-                });
-            }
-
-            var query = _context.Transactions
-                .Where(t => t.UserId == userId);
-
-            if (!string.IsNullOrWhiteSpace(type))
-                query = query.Where(t => t.Type == type);
-
-            if (categoryId.HasValue)
-                query = query.Where(t => t.CategoryId == categoryId.Value);
-
-            if (startDate.HasValue)
-                query = query.Where(t => t.TransactionDate >= startDate.Value);
-
-            if (endDate.HasValue)
-                query = query.Where(t => t.TransactionDate <= endDate.Value);
-
-            var totalTransactions = await query.CountAsync();
-
-            var transactions = await query
-                .OrderByDescending(t => t.TransactionDate)
-                .ThenByDescending(t => t.Id)
-                .Skip((page - 1) * pageSize)
-                .Take(pageSize)
-                .Select(t => new
+                var transactions = result.Transactions.Select(t => new
                 {
                     t.Id,
                     t.Title,
@@ -169,28 +108,30 @@ namespace PersonalFinanceTracker.API.Controllers
                     t.Description,
                     t.TransactionDate,
                     t.CategoryId
-                })
-                .ToListAsync();
+                });
 
-            return Ok(new
-            {
-                page,
-                pageSize,
-                totalTransactions,
-                totalPages = (int)Math.Ceiling(
-                    (double)totalTransactions / pageSize),
-                filters = new
+                return Ok(new
                 {
-                    type,
-                    categoryId,
-                    startDate,
-                    endDate
-                },
-                transactions
-            });
+                    page,
+                    pageSize,
+                    totalTransactions = result.TotalCount,
+                    totalPages = (int)Math.Ceiling(
+                        (double)result.TotalCount / pageSize),
+                    filters = new
+                    {
+                        type,
+                        categoryId,
+                        startDate,
+                        endDate
+                    },
+                    transactions
+                });
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
         }
-
-
 
         // UPDATE TRANSACTION
         [HttpPut("{id}")]
@@ -204,52 +145,35 @@ namespace PersonalFinanceTracker.API.Controllers
             if (!int.TryParse(userIdValue, out var userId))
                 return Unauthorized();
 
-            var transaction = await _context.Transactions
-                .FirstOrDefaultAsync(t =>
-                    t.Id == id && t.UserId == userId);
-
-            if (transaction == null)
+            try
             {
-                return NotFound(new
+                var updated = await _transactionService.UpdateTransactionAsync(
+                    userId,
+                    id,
+                    request.CategoryId,
+                    request.Title,
+                    request.Amount,
+                    request.Type,
+                    request.Description,
+                    request.TransactionDate);
+
+                if (!updated)
                 {
-                    message = "Transaction not found."
+                    return NotFound(new
+                    {
+                        message = "Transaction not found."
+                    });
+                }
+
+                return Ok(new
+                {
+                    message = "Transaction updated successfully."
                 });
             }
-
-            var category = await _context.Categories
-                .FirstOrDefaultAsync(c =>
-                    c.Id == request.CategoryId &&
-                    c.UserId == userId);
-
-            if (category == null)
+            catch (InvalidOperationException ex)
             {
-                return BadRequest(new
-                {
-                    message = "Category not found."
-                });
+                return BadRequest(new { message = ex.Message });
             }
-
-            if (category.Type != request.Type)
-            {
-                return BadRequest(new
-                {
-                    message = "Transaction type must match category type."
-                });
-            }
-
-            transaction.Title = request.Title.Trim();
-            transaction.Amount = request.Amount;
-            transaction.Type = request.Type;
-            transaction.Description = request.Description;
-            transaction.CategoryId = request.CategoryId;
-            transaction.TransactionDate = request.TransactionDate;
-
-            await _context.SaveChangesAsync();
-
-            return Ok(new
-            {
-                message = "Transaction updated successfully."
-            });
         }
 
         // DELETE TRANSACTION
@@ -262,20 +186,16 @@ namespace PersonalFinanceTracker.API.Controllers
             if (!int.TryParse(userIdValue, out var userId))
                 return Unauthorized();
 
-            var transaction = await _context.Transactions
-                .FirstOrDefaultAsync(t =>
-                    t.Id == id && t.UserId == userId);
+            var deleted = await _transactionService.DeleteTransactionAsync(
+                userId, id);
 
-            if (transaction == null)
+            if (!deleted)
             {
                 return NotFound(new
                 {
                     message = "Transaction not found."
                 });
             }
-
-            _context.Transactions.Remove(transaction);
-            await _context.SaveChangesAsync();
 
             return Ok(new
             {

@@ -1,5 +1,6 @@
 
 using PersonalFinanceTracker.Domain.Entities;
+using PersonalFinanceTracker.Application.Models;
 
 namespace PersonalFinanceTracker.Application.Interfaces
 {
@@ -16,5 +17,10 @@ namespace PersonalFinanceTracker.Application.Interfaces
         Task SaveChangesAsync();
 
         Task DeleteTransactionAsync(Transaction transaction);
+
+        Task<(List<Transaction> Transactions, int TotalCount)>
+            GetTransactionsAsync(
+                int userId,
+                TransactionFilter filter);
     }
 }

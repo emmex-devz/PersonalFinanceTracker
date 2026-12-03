@@ -4,6 +4,10 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using PersonalFinanceTracker.Infrastructure.Data;
+using PersonalFinanceTracker.Infrastructure.Repositories;
+using PersonalFinanceTracker.Infrastructure.Security;
+using PersonalFinanceTracker.Application.Interfaces;
+using PersonalFinanceTracker.Application.Services;
 using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -16,7 +20,6 @@ builder.Services.AddEndpointsApiExplorer();
 
 builder.Services.AddSwaggerGen(options =>
 {
-    // Configure JWT Bearer authentication
     options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
     {
         Name = "Authorization",
@@ -27,7 +30,6 @@ builder.Services.AddSwaggerGen(options =>
         Description = "Enter your JWT access token."
     });
 
-    // Apply JWT authentication to Swagger endpoints
     options.AddSecurityRequirement(document =>
         new OpenApiSecurityRequirement
         {
@@ -39,6 +41,22 @@ builder.Services.AddSwaggerGen(options =>
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
     options.UseSqlServer(
         builder.Configuration.GetConnectionString("DefaultConnection")));
+
+// Register Application Services
+builder.Services.AddScoped<ITransactionService, TransactionService>();
+builder.Services.AddScoped<IAuthService, AuthService>();
+builder.Services.AddScoped<ICategoryService, CategoryService>();
+builder.Services.AddScoped<IFinancialSummaryService, FinancialSummaryService>();
+
+// Register Infrastructure Repositories
+builder.Services.AddScoped<ITransactionRepository, TransactionRepository>();
+builder.Services.AddScoped<IAuthRepository, AuthRepository>();
+builder.Services.AddScoped<ICategoryRepository, CategoryRepository>();
+builder.Services.AddScoped<IFinancialSummaryRepository, FinancialSummaryRepository>();
+
+// Register authentication security services
+builder.Services.AddScoped<IPasswordService, AspNetPasswordService>();
+builder.Services.AddScoped<ITokenGenerator, JwtTokenGenerator>();
 
 // Configure JWT authentication
 var jwtKey = builder.Configuration["Jwt:Key"];
@@ -69,6 +87,15 @@ if (!int.TryParse(jwtExpiry, out var expiryMinutes) ||
     throw new InvalidOperationException(
         "JWT ExpiryInMinutes must be a positive integer.");
 }
+
+// Make validated JWT settings available to the token generator.
+builder.Services.AddSingleton(new JwtSettings
+{
+    Key = jwtKey,
+    Issuer = jwtIssuer,
+    Audience = jwtAudience,
+    ExpiryInMinutes = expiryMinutes
+});
 
 builder.Services.AddAuthentication(options =>
 {
@@ -101,7 +128,7 @@ builder.Services.AddAuthorization();
 
 var app = builder.Build();
 
-// Enable Swagger in both Development and Production
+// Enable Swagger
 app.UseSwagger();
 app.UseSwaggerUI();
 

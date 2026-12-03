@@ -1,10 +1,13 @@
 
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using PersonalFinanceTracker.API.Controllers;
-using PersonalFinanceTracker.Infrastructure.Data;
 using PersonalFinanceTracker.API.DTOs;
+using PersonalFinanceTracker.Application.Interfaces;
+using PersonalFinanceTracker.Application.Models;
+using PersonalFinanceTracker.Application.Services;
 using PersonalFinanceTracker.Domain.Entities;
+using System.Collections;
 using System.Security.Claims;
 using Xunit;
 
@@ -12,53 +15,72 @@ namespace PersonalFinanceTracker.Tests.Controllers
 {
     public class TransactionControllerTests
     {
-        [Fact]
-        public async Task CreateTransaction_WithValidDetails_ReturnsCreated()
+        private static (TransactionController Controller, FakeTransactionRepository Repository)
+            CreateTestController(int userId = 1)
         {
-            // Arrange
-            var options = new DbContextOptionsBuilder<ApplicationDbContext>()
-                .UseInMemoryDatabase(Guid.NewGuid().ToString())
-                .Options;
-
-            using var context = new ApplicationDbContext(options);
-
-            var user = new User
-            {
-                Id = 1,
-                FullName = "Test User",
-                Email = "test@example.com"
-            };
-
-            var category = new Category
-            {
-                Id = 1,
-                UserId = 1,
-                Name = "Food",
-                Type = "Expense"
-            };
-
-            context.Users.Add(user);
-            context.Categories.Add(category);
-
-            await context.SaveChangesAsync();
-
-            var controller = new TransactionController(context);
+            var repository = new FakeTransactionRepository();
+            var service = new TransactionService(repository);
+            var controller = new TransactionController(service);
 
             var claims = new List<Claim>
             {
-                new Claim(ClaimTypes.NameIdentifier, "1")
+                new Claim(ClaimTypes.NameIdentifier, userId.ToString())
             };
-
-            var identity = new ClaimsIdentity(claims);
-            var principal = new ClaimsPrincipal(identity);
 
             controller.ControllerContext = new ControllerContext
             {
-                HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext
+                HttpContext = new DefaultHttpContext
                 {
-                    User = principal
+                    User = new ClaimsPrincipal(new ClaimsIdentity(claims))
                 }
             };
+
+            return (controller, repository);
+        }
+
+        private static Category CreateCategory(
+            int id = 1,
+            int userId = 1,
+            string name = "Food",
+            string type = "Expense")
+        {
+            return new Category
+            {
+                Id = id,
+                UserId = userId,
+                Name = name,
+                Type = type
+            };
+        }
+
+        private static Transaction CreateTransaction(
+            int id,
+            int userId = 1,
+            int categoryId = 1,
+            string title = "Bought groceries",
+            decimal amount = 15000,
+            string type = "Expense",
+            DateTime? date = null)
+        {
+            return new Transaction
+            {
+                Id = id,
+                UserId = userId,
+                CategoryId = categoryId,
+                Title = title,
+                Amount = amount,
+                Type = type,
+                TransactionDate = date ?? DateTime.UtcNow
+            };
+        }
+
+        [Fact]
+        public async Task CreateTransaction_WithValidDetails_ReturnsCreated()
+        {
+            var (controller, repository) = CreateTestController();
+
+            var category = CreateCategory();
+            repository.Categories.Add(category);
 
             var request = new CreateTransactionRequestDto
             {
@@ -70,126 +92,42 @@ namespace PersonalFinanceTracker.Tests.Controllers
                 TransactionDate = DateTime.UtcNow
             };
 
-            // Act
             var result = await controller.CreateTransaction(request);
 
-            // Assert
             var createdResult = Assert.IsType<CreatedAtActionResult>(result);
 
             Assert.Equal(201, createdResult.StatusCode);
             Assert.Equal(
                 nameof(TransactionController.GetTransactions),
-                createdResult.ActionName
-            );
+                createdResult.ActionName);
 
-            Assert.NotNull(createdResult.Value);
+            var responseType = createdResult.Value!.GetType();
+            var transaction = responseType
+                .GetProperty("transaction")!
+                .GetValue(createdResult.Value)!;
 
-            var responseType = createdResult.Value.GetType();
+            var transactionType = transaction.GetType();
 
-            var transactionProperty = responseType.GetProperty("transaction");
+            Assert.Equal(1, transactionType.GetProperty("Id")!.GetValue(transaction));
+            Assert.Equal("Bought groceries", transactionType.GetProperty("Title")!.GetValue(transaction));
+            Assert.Equal(15000m, transactionType.GetProperty("Amount")!.GetValue(transaction));
+            Assert.Equal("Expense", transactionType.GetProperty("Type")!.GetValue(transaction));
+            Assert.Equal("Food", transactionType.GetProperty("CategoryName")!.GetValue(transaction));
 
-            Assert.NotNull(transactionProperty);
-
-            var responseTransaction = transactionProperty!.GetValue(
-                createdResult.Value
-            );
-
-            Assert.NotNull(responseTransaction);
-
-            var transactionType = responseTransaction.GetType();
-
-            Assert.Equal(
-                1,
-                transactionType.GetProperty("Id")!.GetValue(responseTransaction)
-            );
-
-            Assert.Equal(
-                "Bought groceries",
-                transactionType.GetProperty("Title")!.GetValue(responseTransaction)
-            );
-
-            Assert.Equal(
-                15000m,
-                transactionType.GetProperty("Amount")!.GetValue(responseTransaction)
-            );
-
-            Assert.Equal(
-                "Expense",
-                transactionType.GetProperty("Type")!.GetValue(responseTransaction)
-            );
-
-            Assert.Equal(
-                "Food",
-                transactionType.GetProperty("CategoryName")!.GetValue(responseTransaction)
-            );
-
-            // Ensure the response does not expose navigation properties.
             Assert.Null(transactionType.GetProperty("Category"));
             Assert.Null(transactionType.GetProperty("User"));
 
-            var savedTransaction = await context.Transactions
-                .FirstOrDefaultAsync();
-
-            Assert.NotNull(savedTransaction);
-            Assert.Equal("Bought groceries", savedTransaction.Title);
-            Assert.Equal(15000, savedTransaction.Amount);
-            Assert.Equal("Expense", savedTransaction.Type);
-            Assert.Equal(1, savedTransaction.UserId);
-            Assert.Equal(1, savedTransaction.CategoryId);
+            Assert.Single(repository.Transactions);
+            Assert.Equal(1, repository.Transactions[0].UserId);
+            Assert.Equal(1, repository.Transactions[0].CategoryId);
         }
-
 
         [Fact]
         public async Task CreateTransaction_WithAnotherUsersCategory_ReturnsBadRequest()
         {
-            // Arrange
-            var options = new DbContextOptionsBuilder<ApplicationDbContext>()
-                .UseInMemoryDatabase(Guid.NewGuid().ToString())
-                .Options;
+            var (controller, repository) = CreateTestController(userId: 2);
 
-            using var context = new ApplicationDbContext(options);
-
-            context.Users.AddRange(
-                new User
-                {
-                    Id = 1,
-                    FullName = "User One",
-                    Email = "user1@example.com"
-                },
-                new User
-                {
-                    Id = 2,
-                    FullName = "User Two",
-                    Email = "user2@example.com"
-                }
-            );
-
-            context.Categories.Add(new Category
-            {
-                Id = 1,
-                UserId = 1,
-                Name = "Food",
-                Type = "Expense"
-            });
-
-            await context.SaveChangesAsync();
-
-            var controller = new TransactionController(context);
-
-            var claims = new List<Claim>
-            {
-                new Claim(ClaimTypes.NameIdentifier, "2")
-            };
-
-            var identity = new ClaimsIdentity(claims);
-
-            controller.ControllerContext = new ControllerContext
-            {
-                HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext
-                {
-                    User = new ClaimsPrincipal(identity)
-                }
-            };
+            repository.Categories.Add(CreateCategory(userId: 1));
 
             var request = new CreateTransactionRequestDto
             {
@@ -200,70 +138,21 @@ namespace PersonalFinanceTracker.Tests.Controllers
                 TransactionDate = DateTime.UtcNow
             };
 
-            // Act
             var result = await controller.CreateTransaction(request);
 
-            // Assert
             Assert.IsType<BadRequestObjectResult>(result);
-            Assert.Empty(await context.Transactions.ToListAsync());
+            Assert.Empty(repository.Transactions);
         }
-
 
         [Fact]
         public async Task UpdateTransaction_WithValidDetails_ReturnsSuccess()
         {
-            // Arrange
-            var options = new DbContextOptionsBuilder<ApplicationDbContext>()
-                .UseInMemoryDatabase(Guid.NewGuid().ToString())
-                .Options;
+            var (controller, repository) = CreateTestController();
 
-            using var context = new ApplicationDbContext(options);
+            repository.Categories.Add(CreateCategory());
 
-            context.Users.Add(new User
-            {
-                Id = 1,
-                FullName = "Test User",
-                Email = "test@example.com"
-            });
-
-            context.Categories.Add(new Category
-            {
-                Id = 1,
-                UserId = 1,
-                Name = "Food",
-                Type = "Expense"
-            });
-
-            var transaction = new Transaction
-            {
-                Id = 1,
-                UserId = 1,
-                CategoryId = 1,
-                Title = "Old groceries",
-                Amount = 10000,
-                Type = "Expense",
-                TransactionDate = DateTime.UtcNow
-            };
-
-            context.Transactions.Add(transaction);
-            await context.SaveChangesAsync();
-
-            var controller = new TransactionController(context);
-
-            var claims = new List<Claim>
-            {
-                new Claim(ClaimTypes.NameIdentifier, "1")
-            };
-
-            var identity = new ClaimsIdentity(claims);
-
-            controller.ControllerContext = new ControllerContext
-            {
-                HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext
-                {
-                    User = new ClaimsPrincipal(identity)
-                }
-            };
+            repository.Transactions.Add(
+                CreateTransaction(1, title: "Old groceries", amount: 10000));
 
             var request = new UpdateTransactionRequestDto
             {
@@ -274,215 +163,52 @@ namespace PersonalFinanceTracker.Tests.Controllers
                 TransactionDate = DateTime.UtcNow
             };
 
-            // Act
             var result = await controller.UpdateTransaction(1, request);
 
-            // Assert
             var okResult = Assert.IsType<OkObjectResult>(result);
 
             Assert.Equal(200, okResult.StatusCode);
-
-            var updatedTransaction = await context.Transactions
-                .FirstOrDefaultAsync(t => t.Id == 1);
-
-            Assert.NotNull(updatedTransaction);
-            Assert.Equal("Updated groceries", updatedTransaction.Title);
-            Assert.Equal(18000, updatedTransaction.Amount);
+            Assert.Equal("Updated groceries", repository.Transactions[0].Title);
+            Assert.Equal(18000, repository.Transactions[0].Amount);
         }
-
 
         [Fact]
         public async Task DeleteTransaction_WithValidId_ReturnsSuccess()
         {
-            // Arrange
-            var options = new DbContextOptionsBuilder<ApplicationDbContext>()
-                .UseInMemoryDatabase(Guid.NewGuid().ToString())
-                .Options;
+            var (controller, repository) = CreateTestController();
 
-            using var context = new ApplicationDbContext(options);
+            repository.Transactions.Add(CreateTransaction(1));
 
-            context.Users.Add(new User
-            {
-                Id = 1,
-                FullName = "Test User",
-                Email = "test@example.com"
-            });
-
-            var category = new Category
-            {
-                Id = 1,
-                UserId = 1,
-                Name = "Food",
-                Type = "Expense"
-            };
-
-            var transaction = new Transaction
-            {
-                Id = 1,
-                UserId = 1,
-                CategoryId = 1,
-                Title = "Bought groceries",
-                Amount = 15000,
-                Type = "Expense",
-                TransactionDate = DateTime.UtcNow
-            };
-
-            context.Categories.Add(category);
-            context.Transactions.Add(transaction);
-
-            await context.SaveChangesAsync();
-
-            var controller = new TransactionController(context);
-
-            var claims = new List<Claim>
-            {
-                new Claim(ClaimTypes.NameIdentifier, "1")
-            };
-
-            var identity = new ClaimsIdentity(claims);
-
-            controller.ControllerContext = new ControllerContext
-            {
-                HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext
-                {
-                    User = new ClaimsPrincipal(identity)
-                }
-            };
-
-            // Act
             var result = await controller.DeleteTransaction(1);
 
-            // Assert
             var okResult = Assert.IsType<OkObjectResult>(result);
 
             Assert.Equal(200, okResult.StatusCode);
-
-            var deletedTransaction = await context.Transactions
-                .FirstOrDefaultAsync(t => t.Id == 1);
-
-            Assert.Null(deletedTransaction);
+            Assert.Empty(repository.Transactions);
         }
-
 
         [Fact]
         public async Task DeleteTransaction_BelongingToAnotherUser_ReturnsNotFound()
         {
-            // Arrange
-            var options = new DbContextOptionsBuilder<ApplicationDbContext>()
-                .UseInMemoryDatabase(Guid.NewGuid().ToString())
-                .Options;
+            var (controller, repository) = CreateTestController(userId: 2);
 
-            using var context = new ApplicationDbContext(options);
+            repository.Transactions.Add(
+                CreateTransaction(1, userId: 1));
 
-            context.Users.AddRange(
-                new User
-                {
-                    Id = 1,
-                    FullName = "User One",
-                    Email = "userone@example.com"
-                },
-                new User
-                {
-                    Id = 2,
-                    FullName = "User Two",
-                    Email = "usertwo@example.com"
-                }
-            );
-
-            context.Categories.Add(new Category
-            {
-                Id = 1,
-                UserId = 1,
-                Name = "Food",
-                Type = "Expense"
-            });
-
-            context.Transactions.Add(new Transaction
-            {
-                Id = 1,
-                UserId = 1,
-                CategoryId = 1,
-                Title = "Bought groceries",
-                Amount = 15000,
-                Type = "Expense",
-                TransactionDate = DateTime.UtcNow
-            });
-
-            await context.SaveChangesAsync();
-
-            var controller = new TransactionController(context);
-
-            var claims = new List<Claim>
-            {
-                new Claim(ClaimTypes.NameIdentifier, "2")
-            };
-
-            var identity = new ClaimsIdentity(claims);
-
-            controller.ControllerContext = new ControllerContext
-            {
-                HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext
-                {
-                    User = new ClaimsPrincipal(identity)
-                }
-            };
-
-            // Act
             var result = await controller.DeleteTransaction(1);
 
-            // Assert
             Assert.IsType<NotFoundObjectResult>(result);
-
-            var transaction = await context.Transactions
-                .FirstOrDefaultAsync(t => t.Id == 1);
-
-            Assert.NotNull(transaction);
+            Assert.Single(repository.Transactions);
+            Assert.Equal(1, repository.Transactions[0].UserId);
         }
-
 
         [Fact]
         public async Task CreateTransaction_WithMismatchedCategoryType_ReturnsBadRequest()
         {
-            // Arrange
-            var options = new DbContextOptionsBuilder<ApplicationDbContext>()
-                .UseInMemoryDatabase(Guid.NewGuid().ToString())
-                .Options;
+            var (controller, repository) = CreateTestController();
 
-            using var context = new ApplicationDbContext(options);
-
-            context.Users.Add(new User
-            {
-                Id = 1,
-                FullName = "Test User",
-                Email = "test@example.com"
-            });
-
-            context.Categories.Add(new Category
-            {
-                Id = 1,
-                UserId = 1,
-                Name = "Salary",
-                Type = "Income"
-            });
-
-            await context.SaveChangesAsync();
-
-            var controller = new TransactionController(context);
-
-            var claims = new List<Claim>
-            {
-                new Claim(ClaimTypes.NameIdentifier, "1")
-            };
-
-            var identity = new ClaimsIdentity(claims);
-
-            controller.ControllerContext = new ControllerContext
-            {
-                HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext
-                {
-                    User = new ClaimsPrincipal(identity)
-                }
-            };
+            repository.Categories.Add(
+                CreateCategory(name: "Salary", type: "Income"));
 
             var request = new CreateTransactionRequestDto
             {
@@ -493,96 +219,30 @@ namespace PersonalFinanceTracker.Tests.Controllers
                 TransactionDate = DateTime.UtcNow
             };
 
-            // Act
             var result = await controller.CreateTransaction(request);
 
-            // Assert
             Assert.IsType<BadRequestObjectResult>(result);
-            Assert.Empty(context.Transactions);
+            Assert.Empty(repository.Transactions);
         }
-
 
         [Fact]
         public async Task GetTransactions_WithPageSizeTwo_ReturnsOnlyTwoTransactions()
         {
-            // Arrange
-            var options = new DbContextOptionsBuilder<ApplicationDbContext>()
-                .UseInMemoryDatabase(Guid.NewGuid().ToString())
-                .Options;
+            var (controller, repository) = CreateTestController();
 
-            using var context = new ApplicationDbContext(options);
-
-            context.Users.Add(new User
-            {
-                Id = 1,
-                FullName = "Test User",
-                Email = "test@example.com"
-            });
-
-            context.Categories.Add(new Category
-            {
-                Id = 1,
-                UserId = 1,
-                Name = "Food",
-                Type = "Expense"
-            });
-
-            context.Transactions.AddRange(
-                new Transaction
-                {
-                    Id = 1,
-                    UserId = 1,
-                    CategoryId = 1,
-                    Title = "Transaction One",
-                    Amount = 5000,
-                    Type = "Expense",
-                    TransactionDate = new DateTime(2026, 11, 25)
-                },
-                new Transaction
-                {
-                    Id = 2,
-                    UserId = 1,
-                    CategoryId = 1,
-                    Title = "Transaction Two",
-                    Amount = 7000,
-                    Type = "Expense",
-                    TransactionDate = new DateTime(2026, 11, 26)
-                },
-                new Transaction
-                {
-                    Id = 3,
-                    UserId = 1,
-                    CategoryId = 1,
-                    Title = "Transaction Three",
-                    Amount = 9000,
-                    Type = "Expense",
-                    TransactionDate = new DateTime(2026, 11, 27)
-                }
+            repository.Transactions.AddRange(
+                CreateTransaction(1, title: "Transaction One",
+                    date: new DateTime(2026, 11, 25)),
+                CreateTransaction(2, title: "Transaction Two",
+                    amount: 7000, date: new DateTime(2026, 11, 26)),
+                CreateTransaction(3, title: "Transaction Three",
+                    amount: 9000, date: new DateTime(2026, 11, 27))
             );
 
-            await context.SaveChangesAsync();
+            var result = await controller.GetTransactions(
+                page: 1,
+                pageSize: 2);
 
-            var controller = new TransactionController(context);
-
-            var claims = new List<Claim>
-            {
-                new Claim(ClaimTypes.NameIdentifier, "1")
-            };
-
-            var identity = new ClaimsIdentity(claims);
-
-            controller.ControllerContext = new ControllerContext
-            {
-                HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext
-                {
-                    User = new ClaimsPrincipal(identity)
-                }
-            };
-
-            // Act
-            var result = await controller.GetTransactions(page: 1, pageSize: 2);
-
-            // Assert
             var okResult = Assert.IsType<OkObjectResult>(result);
 
             Assert.Equal(200, okResult.StatusCode);
@@ -592,7 +252,7 @@ namespace PersonalFinanceTracker.Tests.Controllers
 
             var transactions = responseType
                 .GetProperty("transactions")!
-                .GetValue(response) as System.Collections.IEnumerable;
+                .GetValue(response) as IEnumerable;
 
             var totalTransactions = responseType
                 .GetProperty("totalTransactions")!
@@ -608,101 +268,31 @@ namespace PersonalFinanceTracker.Tests.Controllers
             Assert.Equal(2, totalPages);
         }
 
-
         [Fact]
         public async Task GetTransactions_WithIncomeFilter_ReturnsOnlyIncomeTransactions()
         {
-            // Arrange
-            var options = new DbContextOptionsBuilder<ApplicationDbContext>()
-                .UseInMemoryDatabase(Guid.NewGuid().ToString())
-                .Options;
+            var (controller, repository) = CreateTestController();
 
-            using var context = new ApplicationDbContext(options);
-
-            context.Users.Add(new User
-            {
-                Id = 1,
-                FullName = "Test User",
-                Email = "test@example.com"
-            });
-
-            context.Categories.AddRange(
-                new Category
-                {
-                    Id = 1,
-                    UserId = 1,
-                    Name = "Food",
-                    Type = "Expense"
-                },
-                new Category
-                {
-                    Id = 2,
-                    UserId = 1,
-                    Name = "Salary",
-                    Type = "Income"
-                }
+            repository.Transactions.AddRange(
+                CreateTransaction(1, title: "Bought groceries",
+                    amount: 15000, type: "Expense"),
+                CreateTransaction(2, title: "Monthly salary",
+                    amount: 250000, type: "Income")
             );
 
-            context.Transactions.AddRange(
-                new Transaction
-                {
-                    Id = 1,
-                    UserId = 1,
-                    CategoryId = 1,
-                    Title = "Bought groceries",
-                    Amount = 15000,
-                    Type = "Expense",
-                    TransactionDate = DateTime.UtcNow
-                },
-                new Transaction
-                {
-                    Id = 2,
-                    UserId = 1,
-                    CategoryId = 2,
-                    Title = "Monthly salary",
-                    Amount = 250000,
-                    Type = "Income",
-                    TransactionDate = DateTime.UtcNow
-                }
-            );
-
-            await context.SaveChangesAsync();
-
-            var controller = new TransactionController(context);
-
-            var claims = new List<Claim>
-            {
-                new Claim(ClaimTypes.NameIdentifier, "1")
-            };
-
-            var identity = new ClaimsIdentity(claims);
-
-            controller.ControllerContext = new ControllerContext
-            {
-                HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext
-                {
-                    User = new ClaimsPrincipal(identity)
-                }
-            };
-
-            // Act
             var result = await controller.GetTransactions(
                 page: 1,
                 pageSize: 10,
-                type: "Income"
-            );
+                type: "Income");
 
-            // Assert
             var okResult = Assert.IsType<OkObjectResult>(result);
 
             Assert.Equal(200, okResult.StatusCode);
 
             var response = okResult.Value!;
-            var responseType = response.GetType();
-
-            var transactions = responseType
+            var transactions = response.GetType()
                 .GetProperty("transactions")!
-                .GetValue(response) as System.Collections.IEnumerable;
+                .GetValue(response) as IEnumerable;
 
             Assert.NotNull(transactions);
 
@@ -718,78 +308,17 @@ namespace PersonalFinanceTracker.Tests.Controllers
             Assert.Equal("Income", returnedType);
         }
 
-
         [Fact]
         public async Task UpdateTransaction_BelongingToAnotherUser_ReturnsNotFound()
         {
-            // Arrange
-            var options = new DbContextOptionsBuilder<ApplicationDbContext>()
-                .UseInMemoryDatabase(Guid.NewGuid().ToString())
-                .Options;
+            var (controller, repository) = CreateTestController(userId: 2);
 
-            using var context = new ApplicationDbContext(options);
+            repository.Categories.Add(
+                CreateCategory(id: 2, userId: 2, name: "Transport"));
 
-            context.Users.AddRange(
-                new User
-                {
-                    Id = 1,
-                    FullName = "User One",
-                    Email = "user1@example.com"
-                },
-                new User
-                {
-                    Id = 2,
-                    FullName = "User Two",
-                    Email = "user2@example.com"
-                }
-            );
-
-            context.Categories.AddRange(
-                new Category
-                {
-                    Id = 1,
-                    UserId = 1,
-                    Name = "Food",
-                    Type = "Expense"
-                },
-                new Category
-                {
-                    Id = 2,
-                    UserId = 2,
-                    Name = "Transport",
-                    Type = "Expense"
-                }
-            );
-
-            context.Transactions.Add(new Transaction
-            {
-                Id = 1,
-                UserId = 1,
-                CategoryId = 1,
-                Title = "Original groceries",
-                Amount = 15000,
-                Type = "Expense",
-                TransactionDate = new DateTime(2026, 11, 20)
-            });
-
-            await context.SaveChangesAsync();
-
-            var controller = new TransactionController(context);
-
-            var claims = new List<Claim>
-            {
-                new Claim(ClaimTypes.NameIdentifier, "2")
-            };
-
-            var identity = new ClaimsIdentity(claims);
-
-            controller.ControllerContext = new ControllerContext
-            {
-                HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext
-                {
-                    User = new ClaimsPrincipal(identity)
-                }
-            };
+            repository.Transactions.Add(
+                CreateTransaction(1, userId: 1,
+                    title: "Original groceries", amount: 15000));
 
             var request = new UpdateTransactionRequestDto
             {
@@ -800,19 +329,97 @@ namespace PersonalFinanceTracker.Tests.Controllers
                 TransactionDate = new DateTime(2026, 11, 25)
             };
 
-            // Act
             var result = await controller.UpdateTransaction(1, request);
 
-            // Assert
             Assert.IsType<NotFoundObjectResult>(result);
 
-            var originalTransaction = await context.Transactions
-                .FirstOrDefaultAsync(t => t.Id == 1);
+            var originalTransaction = Assert.Single(repository.Transactions);
 
-            Assert.NotNull(originalTransaction);
             Assert.Equal("Original groceries", originalTransaction.Title);
             Assert.Equal(15000, originalTransaction.Amount);
             Assert.Equal(1, originalTransaction.UserId);
+        }
+    }
+
+    // Lightweight in-memory repository for controller tests.
+    // Uses the real TransactionService.
+    public class FakeTransactionRepository : ITransactionRepository
+    {
+        public List<Category> Categories { get; } = new();
+
+        public List<Transaction> Transactions { get; } = new();
+
+        public Task<Category?> GetCategoryAsync(int categoryId, int userId)
+        {
+            var category = Categories.FirstOrDefault(c =>
+                c.Id == categoryId && c.UserId == userId);
+
+            return Task.FromResult(category);
+        }
+
+        public Task<Transaction?> GetTransactionAsync(
+            int transactionId,
+            int userId)
+        {
+            var transaction = Transactions.FirstOrDefault(t =>
+                t.Id == transactionId && t.UserId == userId);
+
+            return Task.FromResult(transaction);
+        }
+
+        public Task AddTransactionAsync(Transaction transaction)
+        {
+            transaction.Id = Transactions.Count == 0
+                ? 1
+                : Transactions.Max(t => t.Id) + 1;
+
+            Transactions.Add(transaction);
+
+            return Task.CompletedTask;
+        }
+
+        public Task SaveChangesAsync()
+        {
+            return Task.CompletedTask;
+        }
+
+        public Task DeleteTransactionAsync(Transaction transaction)
+        {
+            Transactions.Remove(transaction);
+
+            return Task.CompletedTask;
+        }
+
+        public Task<(List<Transaction> Transactions, int TotalCount)>
+            GetTransactionsAsync(int userId, TransactionFilter filter)
+        {
+            var query = Transactions
+                .Where(t => t.UserId == userId);
+
+            if (!string.IsNullOrWhiteSpace(filter.Type))
+                query = query.Where(t => t.Type == filter.Type);
+
+            if (filter.CategoryId.HasValue)
+                query = query.Where(t => t.CategoryId == filter.CategoryId.Value);
+
+            if (filter.StartDate.HasValue)
+                query = query.Where(t =>
+                    t.TransactionDate >= filter.StartDate.Value);
+
+            if (filter.EndDate.HasValue)
+                query = query.Where(t =>
+                    t.TransactionDate <= filter.EndDate.Value);
+
+            var totalCount = query.Count();
+
+            var transactions = query
+                .OrderByDescending(t => t.TransactionDate)
+                .ThenByDescending(t => t.Id)
+                .Skip((filter.Page - 1) * filter.PageSize)
+                .Take(filter.PageSize)
+                .ToList();
+
+            return Task.FromResult((transactions, totalCount));
         }
     }
 }
